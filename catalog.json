@@ -77,5 +77,20 @@
     "release": "ics43434-uac2-v0.1.0",
     "asset": "xiao-esp32s3-ics43434-uac2.bin",
     "sha256": "01f28a8a597f69762ed170496738c7aae6b753e915c5932dca047c0662dc27b1"
+  },
+  {
+    "firmware": "thermal-uvc",
+    "target": "xiao-esp32s3",
+    "name": "MLX90640 USB webcam (UVC)",
+    "board": "Seeed XIAO ESP32-S3 · 8 MB flash",
+    "description": "Streams thermal video to standard webcam apps and provides a USB serial control port. Connect SDA to D4 and SCL to D5, with 3.3 V power and ground.",
+    "chip": "esp32s3",
+    "flash_mb": 8,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "thermal-uvc-v0.1.0",
+    "asset": "xiao-esp32s3-mlx90640-uvc.bin",
+    "sha256": "4d1b35387d27807d302be7d674ab5e83a934e99d55020da388f7c0c95fb46faf"
   }
 ]
