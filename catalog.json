@@ -1,0 +1,51 @@
+[
+  {
+    "firmware": "thermal-webusb",
+    "target": "xiao-esp32s3",
+    "name": "MLX90640 WebUSB thermal camera",
+    "board": "Seeed XIAO ESP32-S3 · 8 MB flash",
+    "description": "Streams the MLX90640 heatmap to the WebUSB viewer. Connect SDA to D4 and SCL to D5, with 3.3 V power and ground.",
+    "chip": "esp32s3",
+    "flash_mb": 8,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "v0.1.0",
+    "asset": "thermal-webusb-xiao-esp32s3.bin",
+    "sha256": "a182ae250534c20eab05226ed148c37916aaffd72cb90bfc9b613c71f34f953e",
+    "companion": {
+      "label": "Open thermal viewer",
+      "url": "https://shvmm.github.io/thermal-usb/"
+    }
+  },
+  {
+    "firmware": "serial-echo",
+    "target": "esp32s3-native-usb",
+    "name": "Serial echo test",
+    "board": "ESP32-S3 · native USB · 2 MB flash layout",
+    "description": "Connect to the ESP32-S3 native USB port. In a serial terminal at 115200 baud, send a line ending in Enter and the board replies with your message.",
+    "chip": "esp32s3",
+    "flash_mb": 2,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "v0.1.0",
+    "asset": "serial-echo-esp32s3.bin",
+    "sha256": "381303f1ab32dcbecd20d8d188e8c2bdb6670537e5081f6fc167afded8a80111"
+  },
+  {
+    "firmware": "serial-echo",
+    "target": "esp32-uart0",
+    "name": "Serial echo test",
+    "board": "ESP32 · UART0 · 2 MB flash layout",
+    "description": "Connect through the board’s USB-to-UART bridge or a 3.3 V UART adapter. In a serial terminal at 115200 baud, send a line ending in Enter and the board replies with your message.",
+    "chip": "esp32",
+    "flash_mb": 2,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "v0.1.0",
+    "asset": "serial-echo-esp32.bin",
+    "sha256": "bd14afb4c81d734ad4fe11da2d1a19b72e0f20332258f4606aca410f2db908db"
+  }
+]

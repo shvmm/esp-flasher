@@ -1,0 +1,640 @@
+diff --git a/src/components/ewt-flash-log.ts b/src/components/ewt-flash-log.ts
+new file mode 100644
+index 0000000..3a533df
+--- /dev/null
++++ b/src/components/ewt-flash-log.ts
+@@ -0,0 +1,69 @@
++import { css, html, LitElement } from "lit";
++import { customElement } from "lit/decorators.js";
++import { flashLog } from "../util/flash-log";
++
++@customElement("ewt-flash-log")
++export class EwtFlashLog extends LitElement {
++  private followOutput = true;
++
++  private handleChange = () => {
++    const pre = this.shadowRoot?.querySelector("pre");
++    this.followOutput =
++      !pre || pre.scrollHeight - pre.scrollTop - pre.clientHeight < 16;
++    this.requestUpdate();
++  };
++
++  connectedCallback() {
++    super.connectedCallback();
++    flashLog.output.addEventListener("change", this.handleChange);
++    this.requestUpdate();
++  }
++
++  disconnectedCallback() {
++    flashLog.output.removeEventListener("change", this.handleChange);
++    super.disconnectedCallback();
++  }
++
++  updated() {
++    const pre = this.shadowRoot?.querySelector("pre");
++    if (pre && this.followOutput) pre.scrollTop = pre.scrollHeight;
++  }
++
++  render() {
++    return html`
++      <details open>
++        <summary>esptool log</summary>
++        <pre tabindex="0" aria-label="esptool output">
++${flashLog.read() || "Waiting for an installation."}</pre>
++      </details>
++    `;
++  }
++
++  static styles = css`
++    :host {
++      display: block;
++      margin-block: 12px;
++      min-width: 0;
++    }
++    summary {
++      cursor: pointer;
++      font-weight: 600;
++    }
++    pre {
++      box-sizing: border-box;
++      background: #101417;
++      color: #f1f4f7;
++      border-radius: 6px;
++      margin: 6px 0 0;
++      padding: 9px;
++      max-height: min(26vh, 220px);
++      min-height: 2.4em;
++      overflow: auto;
++      white-space: pre-wrap;
++      overflow-wrap: anywhere;
++      font:
++        12px/1.45 ui-monospace,
++        monospace;
++    }
++  `;
++}
+diff --git a/src/connect.ts b/src/connect.ts
+index a37a240..8b157a0 100644
+--- a/src/connect.ts
++++ b/src/connect.ts
+@@ -1,5 +1,6 @@
+ import type { InstallButton } from "./install-button.js";
+ import { requestSerialPort } from "./util/serial.js";
++import { flashLog, flashTerminal } from "./util/flash-log.js";
+ 
+ export const connect = async (button: InstallButton) => {
+   import("./install-dialog.js");
+@@ -21,12 +22,16 @@ export const connect = async (button: InstallButton) => {
+     return;
+   }
+ 
++  flashLog.clear();
++  flashTerminal.writeLine("Opening the selected serial port at 115200 baud.");
+   try {
+     await port.open({ baudRate: 115200, bufferSize: 8192 });
+   } catch (err: any) {
++    flashTerminal.writeLine(`Could not open the serial port: ${err.message}`);
+     alert(err.message);
+     return;
+   }
++  flashTerminal.writeLine("Serial port open. Confirm installation to begin.");
+ 
+   const el = document.createElement("ewt-install-dialog");
+   el.port = port;
+@@ -34,8 +39,11 @@ export const connect = async (button: InstallButton) => {
+   el.overrides = button.overrides;
+   el.addEventListener(
+     "closed",
+-    () => {
+-      port!.close();
++    async () => {
++      // A native USB reset may already have closed or removed this port.
++      try {
++        await port!.close();
++      } catch {}
+     },
+     { once: true },
+   );
+diff --git a/src/flash.ts b/src/flash.ts
+index fb8af8d..05f07b9 100644
+--- a/src/flash.ts
++++ b/src/flash.ts
+@@ -7,6 +7,8 @@ import {
+   FlashStateType,
+ } from "./const";
+ import { sleep } from "./util/sleep";
++import { withTimeout } from "./util/with-timeout";
++import { flashTerminal } from "./util/flash-log";
+ 
+ /**
+  * Perform a hard reset using esploader's chip-specific reset logic.
+@@ -19,6 +21,33 @@ const hardResetDevice = async (transport: Transport, esploader: ESPLoader) => {
+   await esploader.after();
+ };
+ 
++const releaseDevice = async (transport: Transport, esploader: ESPLoader) => {
++  flashTerminal.writeLine(
++    "Resetting the device. Its serial port may disappear or reconnect.",
++  );
++  try {
++    await withTimeout(
++      hardResetDevice(transport, esploader),
++      4000,
++      "Automatic reset",
++    );
++  } catch (error) {
++    flashTerminal.writeLine(
++      `Reset: ${error}. If the device stays in download mode, press RESET.`,
++    );
++  }
++  try {
++    await withTimeout(
++      transport.disconnect(),
++      4000,
++      "Closing the bootloader port",
++    );
++    flashTerminal.writeLine("Bootloader serial port closed.");
++  } catch (error) {
++    flashTerminal.writeLine(`Serial port during reset: ${error}`);
++  }
++};
++
+ export const flash = async (
+   onEvent: (state: FlashState) => void,
+   port: SerialPort,
+@@ -29,13 +58,21 @@ export const flash = async (
+   let build: Build | undefined;
+   let chipFamily: Build["chipFamily"];
+ 
+-  const fireStateEvent = (stateUpdate: FlashState) =>
++  const fireStateEvent = (stateUpdate: FlashState) => {
++    if (
++      stateUpdate.state !== FlashStateType.WRITING ||
++      stateUpdate.details.percentage === 0 ||
++      stateUpdate.details.percentage === 100
++    ) {
++      flashTerminal.writeLine(stateUpdate.message);
++    }
+     onEvent({
+       ...stateUpdate,
+       manifest,
+       build,
+       chipFamily,
+     });
++  };
+ 
+   const transport = new Transport(port);
+ 
+@@ -50,6 +87,7 @@ export const flash = async (
+     transport,
+     baudrate: 115200,
+     enableTracing: false,
++    terminal: flashTerminal,
+   });
+ 
+   // For debugging
+@@ -73,8 +111,8 @@ export const flash = async (
+       details: { error: FlashError.FAILED_INITIALIZING, details: err },
+     });
+ 
+-    await hardResetDevice(transport, esploader);
+-    await transport.disconnect();
++    flashTerminal.writeLine(String(err));
++    await releaseDevice(transport, esploader);
+     return;
+   }
+ 
+@@ -101,8 +139,7 @@ export const flash = async (
+       message: `Your ${chipFamily} board is not supported.`,
+       details: { error: FlashError.NOT_SUPPORTED, details: chipFamily },
+     });
+-    await hardResetDevice(transport, esploader);
+-    await transport.disconnect();
++    await releaseDevice(transport, esploader);
+     return;
+   }
+ 
+@@ -154,8 +191,7 @@ export const flash = async (
+           details: err.message,
+         },
+       });
+-      await hardResetDevice(transport, esploader);
+-      await transport.disconnect();
++      await releaseDevice(transport, esploader);
+       return;
+     }
+   }
+@@ -172,7 +208,17 @@ export const flash = async (
+       message: "Erasing device...",
+       details: { done: false },
+     });
+-    await esploader.eraseFlash();
++    try {
++      await esploader.eraseFlash();
++    } catch (error) {
++      fireStateEvent({
++        state: FlashStateType.ERROR,
++        message: `Erase failed: ${error}`,
++        details: { error: FlashError.WRITE_FAILED, details: String(error) },
++      });
++      await releaseDevice(transport, esploader);
++      return;
++    }
+     fireStateEvent({
+       state: FlashStateType.ERASING,
+       message: "Device erased",
+@@ -232,8 +278,7 @@ export const flash = async (
+       message: err.message,
+       details: { error: FlashError.WRITE_FAILED, details: err },
+     });
+-    await hardResetDevice(transport, esploader);
+-    await transport.disconnect();
++    await releaseDevice(transport, esploader);
+     return;
+   }
+ 
+@@ -247,13 +292,10 @@ export const flash = async (
+     },
+   });
+ 
+-  await hardResetDevice(transport, esploader);
+-
+-  console.log("DISCONNECT");
+-  await transport.disconnect();
++  await releaseDevice(transport, esploader);
+ 
+   fireStateEvent({
+     state: FlashStateType.FINISHED,
+-    message: "All done!",
++    message: "Firmware write complete.",
+   });
+ };
+diff --git a/src/install-button.ts b/src/install-button.ts
+index 23113d7..46db29f 100644
+--- a/src/install-button.ts
++++ b/src/install-button.ts
+@@ -2,6 +2,7 @@ import type { FlashState } from "./const";
+ import type { EwtInstallDialog } from "./install-dialog";
+ import { connect } from "./connect";
+ import { isSerialSupported, preloadSerialSupport } from "./util/serial";
++import "./components/ewt-flash-log";
+ 
+ export class InstallButton extends HTMLElement {
+   public static isSupported = isSerialSupported();
+diff --git a/src/install-dialog.ts b/src/install-dialog.ts
+index f6bf8ff..a721c3a 100644
+--- a/src/install-dialog.ts
++++ b/src/install-dialog.ts
+@@ -42,6 +42,8 @@ import { ScreenWakeLock } from "./util/wake-lock";
+ import { textDownload } from "./util/file-download";
+ import { fireEvent } from "./util/fire-event";
+ import { sleep } from "./util/sleep";
++import { flashTerminal } from "./util/flash-log";
++import { withTimeout } from "./util/with-timeout";
+ import { downloadManifest } from "./util/manifest";
+ import { dialogStyles } from "./styles";
+ import { version } from "./version";
+@@ -103,6 +105,7 @@ export class EwtInstallDialog extends LitElement {
+   @state() private _installErase = false;
+   @state() private _installConfirmed = false;
+   @state() private _installState?: FlashState;
++  @state() private _closeAfterInstall = false;
+ 
+   @state() private _provisionForce = false;
+   private _wasProvisioned = false;
+@@ -183,6 +186,7 @@ export class EwtInstallDialog extends LitElement {
+             : ""
+         }
+         ${content!}
++        <ewt-flash-log slot="content"></ewt-flash-log>
+       </ew-dialog>
+     `;
+   }
+@@ -736,8 +740,7 @@ export class EwtInstallDialog extends LitElement {
+       let percentage: number | undefined;
+       let undeterminateLabel: string | undefined;
+       if (this._installState.state === FlashStateType.FINISHED) {
+-        // We're done writing and detecting improv, show spinner
+-        undeterminateLabel = "Wrapping up";
++        undeterminateLabel = "Checking the restarted serial device";
+       } else if (this._installState.details.percentage < 4) {
+         // We're writing the firmware under 4%, show spinner or else we don't show any pixels
+         undeterminateLabel = "Installing";
+@@ -766,19 +769,27 @@ export class EwtInstallDialog extends LitElement {
+         <ewt-page-message
+           slot="content"
+           .icon=${OK_ICON}
+-          label="Installation complete!"
++          .label=${
++            this._closeAfterInstall
++              ? "Firmware written. The device may reconnect under a new USB identity. Press RESET if it stays in download mode."
++              : "Installation complete!"
++          }
+         ></ewt-page-message>
+ 
+         <div slot="actions">
+           <ew-text-button
+             @click=${() => {
++              if (this._closeAfterInstall) {
++                this._closeDialog();
++                return;
++              }
+               this._state =
+                 supportsImprov && this._installErase
+                   ? "PROVISION"
+                   : "DASHBOARD";
+             }}
+           >
+-            Next
++            ${this._closeAfterInstall ? "Done" : "Next"}
+           </ew-text-button>
+         </div>
+       `;
+@@ -791,14 +802,7 @@ export class EwtInstallDialog extends LitElement {
+           .label=${this._installState.message}
+         ></ewt-page-message>
+         <div slot="actions">
+-          <ew-text-button
+-            @click=${async () => {
+-              this._initialize();
+-              this._state = "DASHBOARD";
+-            }}
+-          >
+-            Back
+-          </ew-text-button>
++          <ew-text-button @click=${this._closeDialog}>Close</ew-text-button>
+         </div>
+       `;
+     }
+@@ -870,11 +874,6 @@ export class EwtInstallDialog extends LitElement {
+       // Reset this value if we leave provisioning.
+       this._provisionForce = false;
+     }
+-
+-    if (this._state === "INSTALL") {
+-      this._installConfirmed = false;
+-      this._installState = undefined;
+-    }
+   }
+ 
+   // Online via provisioned Wi-Fi or any other interface (e.g. Ethernet).
+@@ -1094,6 +1093,7 @@ export class EwtInstallDialog extends LitElement {
+     this._state = "INSTALL";
+     this._installErase = erase;
+     this._installConfirmed = false;
++    this._installState = undefined;
+   }
+ 
+   // Keeps the screen awake while an install is running.
+@@ -1102,35 +1102,65 @@ export class EwtInstallDialog extends LitElement {
+   private async _confirmInstall() {
+     this._installConfirmed = true;
+     this._installState = undefined;
+-    if (this._client) {
+-      await this._closeClientWithoutEvents(this._client);
++    this._closeAfterInstall = false;
++    try {
++      if (this._client) {
++        await this._closeClientWithoutEvents(this._client);
++      }
++      this._client = undefined;
++
++      // Close the port before esptool opens it.
++      await this.port.close();
++      this._wakeLock.acquire();
++      await flash(
++        (state) => {
++          this._installState = state;
++        },
++        this.port,
++        this.manifestPath,
++        this._manifest,
++        this._installErase,
++      );
++      await this._finishInstall();
++    } catch (error) {
++      this._error = `Installation stopped: ${error}`;
++      this._state = "ERROR";
++      flashTerminal.writeLine(this._error);
++    } finally {
++      this._wakeLock.release();
++    }
++  }
++
++  private async _finishInstall() {
++    if (this._installState?.state !== FlashStateType.FINISHED) return;
++
++    if (this._manifest.new_install_improv_wait_time === 0) {
++      this._client = null;
++      this._closeAfterInstall = true;
++      flashTerminal.writeLine(
++        "Installation complete. The firmware can now start on its runtime USB interface.",
++      );
++      return;
++    }
++
++    try {
++      flashTerminal.writeLine("Waiting for the application serial port.");
++      await sleep(100);
++      await withTimeout(
++        this.port.open({ baudRate: 115200, bufferSize: 8192 }),
++        5000,
++        "Reopening the serial port",
++      );
++      await this._initialize(true);
++      if (this._state === "ERROR") throw new Error(this._error);
++    } catch (error) {
++      this._client = null;
++      this._closeAfterInstall = true;
++      this._state = "INSTALL";
++      flashTerminal.writeLine(
++        `Firmware written; the application serial port is unavailable: ${error}`,
++      );
+     }
+-    this._client = undefined;
+-
+-    // Close port. ESPLoader likes opening it.
+-    await this.port.close();
+-    this._wakeLock.acquire();
+-    flash(
+-      (state) => {
+-        this._installState = state;
+-
+-        if (state.state === FlashStateType.FINISHED) {
+-          sleep(100)
+-            // Flashing closes the port
+-            .then(() => this.port.open({ baudRate: 115200, bufferSize: 8192 }))
+-            .then(() => this._initialize(true))
+-            .then(() => this.requestUpdate());
+-        } else if (state.state === FlashStateType.ERROR) {
+-          sleep(100)
+-            // Flashing closes the port
+-            .then(() => this.port.open({ baudRate: 115200, bufferSize: 8192 }));
+-        }
+-      },
+-      this.port,
+-      this.manifestPath,
+-      this._manifest,
+-      this._installErase,
+-    ).finally(() => this._wakeLock.release());
+   }
+ 
+   private async _doProvision() {
+diff --git a/src/util/flash-log.ts b/src/util/flash-log.ts
+new file mode 100644
+index 0000000..731ccde
+--- /dev/null
++++ b/src/util/flash-log.ts
+@@ -0,0 +1,22 @@
++const output = new EventTarget();
++const maxCharacters = 65536;
++let log = "";
++
++export const flashLog = {
++  output,
++  read: () => log,
++  clear() {
++    log = "";
++    output.dispatchEvent(new Event("change"));
++  },
++  write(text: string) {
++    log = (log + text.replace(/\r\n?/g, "\n")).slice(-maxCharacters);
++    output.dispatchEvent(new Event("change"));
++  },
++};
++
++export const flashTerminal = {
++  clean() {}, // Keep serial startup messages in the same install log.
++  write: flashLog.write,
++  writeLine: (text: string) => flashLog.write(`${text}\n`),
++};
+diff --git a/src/util/manifest.ts b/src/util/manifest.ts
+index 55a1fff..3a6f14e 100644
+--- a/src/util/manifest.ts
++++ b/src/util/manifest.ts
+@@ -2,7 +2,7 @@ import { Manifest } from "../const";
+ 
+ export const downloadManifest = async (manifestPath: string) => {
+   const manifestURL = new URL(manifestPath, location.toString()).toString();
+-  const resp = await fetch(manifestURL);
++  const resp = await fetch(manifestURL, { cache: "no-cache" });
+   const manifest: Manifest = await resp.json();
+ 
+   if ("new_install_skip_erase" in manifest) {
+diff --git a/src/util/with-timeout.ts b/src/util/with-timeout.ts
+new file mode 100644
+index 0000000..3e27339
+--- /dev/null
++++ b/src/util/with-timeout.ts
+@@ -0,0 +1,20 @@
++export const withTimeout = async <T>(
++  operation: Promise<T>,
++  milliseconds: number,
++  description: string,
++): Promise<T> => {
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  try {
++    return await Promise.race([
++      operation,
++      new Promise<never>((_, reject) => {
++        timer = setTimeout(
++          () => reject(new Error(`${description} timed out`)),
++          milliseconds,
++        );
++      }),
++    ]);
++  } finally {
++    clearTimeout(timer);
++  }
++};
+diff --git a/test/flash-usb-reset.test.ts b/test/flash-usb-reset.test.ts
+new file mode 100644
+index 0000000..1e4bd67
+--- /dev/null
++++ b/test/flash-usb-reset.test.ts
+@@ -0,0 +1,85 @@
++import { afterEach, expect, it, vi } from "vitest";
++import { flash } from "../src/flash";
++import { FlashState, Manifest } from "../src/const";
++import { flashLog } from "../src/util/flash-log";
++
++const { writeFlash } = vi.hoisted(() => ({ writeFlash: vi.fn() }));
++
++vi.mock("esptool-js", () => ({
++  Transport: class {
++    async setRTS() {}
++    async disconnect() {
++      throw new DOMException("Serial device disconnected", "NetworkError");
++    }
++  },
++  ESPLoader: class {
++    readonly chip = { CHIP_NAME: "ESP32-S3" };
++    private readonly terminal: { writeLine(text: string): void };
++    constructor(options: { terminal: { writeLine(text: string): void } }) {
++      this.terminal = options.terminal;
++    }
++    async main() {
++      this.terminal.writeLine("Connected to ESP32-S3");
++    }
++    async flashId() {}
++    async writeFlash() {
++      await writeFlash();
++    }
++    async after() {
++      throw new DOMException("Serial device disconnected", "NetworkError");
++    }
++  },
++}));
++
++function makeInstall() {
++  const port = {
++    getInfo: () => ({ usbVendorId: 0x303a, usbProductId: 0x1001 }),
++  } as SerialPort;
++  const manifest: Manifest = {
++    name: "Thermal camera",
++    version: "0.1.0",
++    new_install_improv_wait_time: 0,
++    builds: [
++      { chipFamily: "ESP32-S3", parts: [{ path: "esp32s3.bin", offset: 0 }] },
++    ],
++  };
++  flashLog.clear();
++  writeFlash.mockReset().mockResolvedValue(undefined);
++  vi.stubGlobal(
++    "fetch",
++    vi.fn().mockResolvedValue({
++      ok: true,
++      blob: async () => new Blob([new Uint8Array([0xe9])]),
++    }),
++  );
++  const states: FlashState[] = [];
++  const run = () =>
++    flash(
++      (state) => states.push(state),
++      port,
++      "https://example.test/manifest.json",
++      manifest,
++      false,
++    );
++  return { run, states };
++}
++
++afterEach(() => vi.unstubAllGlobals());
++
++it("finishes the write when the native USB port disappears during reset", async () => {
++  const { run, states } = makeInstall();
++  await run();
++  expect(writeFlash).toHaveBeenCalledOnce();
++  expect(states.at(-1)?.state).toBe("finished");
++  expect(flashLog.read()).toContain("Connected to ESP32-S3");
++  expect(flashLog.read()).toContain("Serial device disconnected");
++  expect(flashLog.read()).toContain("Firmware write complete");
++});
++
++it("reports a write error as a failure even if the port detaches", async () => {
++  const { run, states } = makeInstall();
++  writeFlash.mockRejectedValue(new Error("Write failed"));
++  await run();
++  expect(states.at(-1)?.state).toBe("error");
++  expect(flashLog.read()).not.toContain("Firmware write complete");
++});

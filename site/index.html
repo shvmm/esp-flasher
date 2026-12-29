@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP firmware installer</title>
+<style>
+* { box-sizing: border-box }
+:root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; background: #141619; color: #f3f1ee }
+body { margin: 0 }
+main { max-width: 680px; margin: auto; padding: clamp(24px, 7vw, 66px) 16px }
+h1 { font-size: clamp(28px, 6vw, 42px); line-height: 1.12; letter-spacing: -.04em; margin: 0 0 24px }
+h2 { font-size: 20px; margin: 0 0 4px }
+section { background: #1e2227; border: 1px solid #353d46; border-radius: 14px; padding: clamp(14px, 4vw, 23px) }
+label { display: block; font-weight: 650 }
+select, button { font: inherit; border-radius: 7px; color: inherit }
+select { width: 100%; margin: 6px 0 18px; padding: 8px; background: #171b20; border: 1px solid #4b5662 }
+button { border: 0; padding: 10px 14px; font-weight: 700; background: #9bc9ff; color: #111f2f; cursor: pointer }
+button:disabled { cursor: default; opacity: .55 }
+.muted, #board { color: #b6bdc6; font-size: 14px }
+#board { margin: 0 }
+#description { margin: 10px 0 16px }
+#actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px }
+#status { min-height: 1.5rem; margin-bottom: 0 }
+a { color: #abd2ff }
+details { margin-top: 18px; color: #c9d0d8 }
+summary { cursor: pointer; color: #f3f1ee; font-weight: 650 }
+li { margin-bottom: 6px }
+code { font-size: .9em }
+</style>
+</head>
+<body>
+<main>
+  <h1>ESP firmware installer</h1>
+  <section aria-label="Firmware selection">
+    <label for="firmware">Firmware and board</label>
+    <select id="firmware" disabled><option>Loading firmware…</option></select>
+    <div id="details" hidden>
+      <h2 id="name"></h2>
+      <p id="board"></p>
+      <p id="description"></p>
+    </div>
+    <div id="actions">
+      <esp-web-install-button id="installer">
+        <button id="activate" slot="activate" disabled>Connect and install</button>
+        <span class="muted" slot="unsupported">Open in desktop Chrome or Edge to install firmware.</span>
+        <span class="muted" slot="not-allowed">Open over HTTPS or on localhost to install firmware.</span>
+      </esp-web-install-button>
+      <a id="companion" hidden></a>
+      <a id="release" hidden>Release notes and downloads</a>
+    </div>
+    <p id="status" class="muted" role="status">Loading firmware catalog…</p>
+  </section>
+  <ewt-flash-log></ewt-flash-log>
+  <details open>
+    <summary>Connect a board in download mode</summary>
+    <ol>
+      <li>Use a USB data cable. If your board needs manual download mode, hold <strong>BOOT</strong>, tap <strong>RESET</strong> (or <strong>EN</strong>), then release <strong>BOOT</strong>. On a XIAO, you can also hold <strong>BOOT</strong> while plugging it in.</li>
+      <li>Select the firmware, click <strong>Connect and install</strong>, and select the board’s serial port.</li>
+      <li>After installation, tap <strong>RESET</strong> once if the board stays in download mode.</li>
+    </ol>
+    <p class="muted">Installing replaces the running firmware and can reset saved settings.</p>
+  </details>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+const picker = $("firmware");
+const installer = $("installer");
+const status = $("status");
+
+function show(entry) {
+  $("name").textContent = entry.name;
+  $("board").textContent = `${entry.board} · v${entry.version}`;
+  $("description").textContent = entry.description;
+  $("details").hidden = false;
+  installer.setAttribute("manifest", new URL(entry.manifest, document.baseURI).href);
+  const release = $("release");
+  release.href = entry.release;
+  release.hidden = false;
+  const companion = $("companion");
+  companion.hidden = !entry.companion;
+  if (entry.companion) {
+    companion.href = entry.companion.url;
+    companion.textContent = entry.companion.label;
+  }
+}
+
+try {
+  const response = await fetch("./catalog.json", {cache: "no-cache"});
+  if (!response.ok) throw new Error(`catalog HTTP ${response.status}`);
+  const catalog = await response.json();
+  if (!catalog.length) throw new Error("the catalog is empty");
+  picker.replaceChildren(...catalog.map((entry, index) => new Option(`${entry.name} — ${entry.board}`, index)));
+  picker.addEventListener("change", () => show(catalog[Number(picker.value)]));
+  picker.disabled = false;
+  show(catalog[0]);
+  await import("./vendor/esp-web-tools-10.5.2-log1/install-button.js");
+  $("activate").disabled = !installer.hasAttribute("install-supported");
+  status.textContent = $("activate").disabled ? "" : "Select the device’s port to begin.";
+} catch (error) {
+  status.textContent = `Unable to load the installer (${error.message}).`;
+}
+</script>
+</body>
+</html>
