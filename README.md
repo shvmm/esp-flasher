@@ -6,6 +6,8 @@ Open the [web flasher](https://shvmm.github.io/esp-flasher/) in desktop Chrome o
 | --- | --- |
 | MLX90640 WebUSB thermal camera | Seeed XIAO ESP32-S3, 8 MB flash. For the sensor, use D4 for SDA, D5 for SCL, 3.3 V, and ground. After installation, open the [WebUSB thermal viewer](https://shvmm.github.io/thermal-usb/). |
 | Serial echo test | ESP32-S3 over native USB or classic ESP32 over UART0. Each image uses a 2 MB flash layout. Open a serial terminal at 115200 baud and send a line ending in Enter. |
+| IR receiver (GPIO9) | ESP32-S3 over native USB. Connect the output of a 3.3 V-safe, active-low demodulating IR receiver to GPIO9, then select the native USB serial port in IR Code Studio. |
+| ICS-43434 24-bit USB microphone | Seeed XIAO ESP32-S3, 8 MB flash. Connect WS to D8, SD to D9, SCK to D10, and LR to D3. After flashing, select the UAC2 microphone in your system or recording app. To reflash, hold BOOT and tap RESET. |
 
 Installing a merged image replaces the existing firmware and can overwrite saved settings. For a manual install, use the appropriate merged `.bin` from [GitHub Releases](https://github.com/shvmm/esp-flasher/releases) at flash offset `0x0`.
 

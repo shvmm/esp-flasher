@@ -47,5 +47,35 @@
     "release": "v0.1.0",
     "asset": "serial-echo-esp32.bin",
     "sha256": "bd14afb4c81d734ad4fe11da2d1a19b72e0f20332258f4606aca410f2db908db"
+  },
+  {
+    "firmware": "ir-gpio9",
+    "target": "esp32s3-native-usb",
+    "name": "IR receiver (GPIO9)",
+    "board": "ESP32-S3 · native USB · 2 MB flash layout",
+    "description": "Connect a 3.3 V-safe, active-low IR receiver output to GPIO9. After flashing, select the board’s native USB serial port in IR Code Studio.",
+    "chip": "esp32s3",
+    "flash_mb": 2,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "ir-gpio9-v0.1.0",
+    "asset": "ir-receiver-esp32s3-gpio9.bin",
+    "sha256": "624510c16cb0d76d57a344cb8dd5d0e335cb1f6c6c56b34d5b8e734a696b8bf3"
+  },
+  {
+    "firmware": "ics43434-uac2",
+    "target": "xiao-esp32s3",
+    "name": "ICS-43434 24-bit USB microphone",
+    "board": "Seeed XIAO ESP32-S3 · 8 MB flash",
+    "description": "Appears as a USB Audio Class 2 microphone at 16 or 48 kHz. Connect WS to D8, SD to D9, SCK to D10, and LR to D3.",
+    "chip": "esp32s3",
+    "flash_mb": 8,
+    "partition_offset": 32768,
+    "app_offset": 65536,
+    "version": "0.1.0",
+    "release": "ics43434-uac2-v0.1.0",
+    "asset": "xiao-esp32s3-ics43434-uac2.bin",
+    "sha256": "01f28a8a597f69762ed170496738c7aae6b753e915c5932dca047c0662dc27b1"
   }
 ]
