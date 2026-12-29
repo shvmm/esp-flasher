@@ -61,7 +61,11 @@
     "version": "0.1.0",
     "release": "ir-gpio9-v0.1.0",
     "asset": "ir-receiver-esp32s3-gpio9.bin",
-    "sha256": "624510c16cb0d76d57a344cb8dd5d0e335cb1f6c6c56b34d5b8e734a696b8bf3"
+    "sha256": "624510c16cb0d76d57a344cb8dd5d0e335cb1f6c6c56b34d5b8e734a696b8bf3",
+    "companion": {
+      "label": "Open IR Code Studio",
+      "url": "https://shvmm.github.io/ir-code-studio/"
+    }
   },
   {
     "firmware": "ics43434-uac2",
